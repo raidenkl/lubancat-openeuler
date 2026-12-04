@@ -3,7 +3,8 @@
 #   用法：bash check_l3_ui.sh [rootfs.img 路径]
 # 断言分四段：A 板级/启动介质、B 桌面栈、C 图形与驱动、D 基础与首启
 set -u
-B=/work/src/SBC-sig/scripts/build
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+B=$REPO/scripts/build
 ROOTFS=${1:-$B/rkpack/Image/rootfs.img}
 MNT=$B/l3uicheck
 PASS=0; FAIL=0
@@ -117,7 +118,7 @@ echo
 echo "--- E. 板型识别（厂商映射表 + 离线跑真实脚本）---"
 BI=$MNT/usr/libexec/lubancat/board-init.sh
 ck "board-init 存在" "yes" "$([ -f "$BI" ] && echo yes || echo no)"
-ck "board-init 与 overlay/common 一致" "yes" "$(cmp -s "$BI" /work/src/SBC-sig/scripts/overlay/common/usr/libexec/lubancat/board-init.sh && echo yes || echo no)"
+ck "board-init 与 overlay/common 一致" "yes" "$(cmp -s "$BI" "$REPO/scripts/overlay/common/usr/libexec/lubancat/board-init.sh" && echo yes || echo no)"
 ck "无 name 过滤(旧写法)" "0" "$(grep -c "\*saradc\*" "$BI" 2>/dev/null || true)"
 ckhas "默认直读 iio:device0" "iio:device0" "$(grep -m1 "^IIO_BASE=" "$BI" 2>/dev/null)"
 ckhas "12 位阈值表(厂商原值)" "916 1376 1840 2380 2928 3432 3900 4096" "$(grep -m1 "916 " "$BI" 2>/dev/null)"
@@ -126,7 +127,7 @@ ckhas "unit 同时输出到串口" "StandardOutput=journal+console" "$(cat "$MNT
 ck "firstboot 无 ConditionFirstBoot" "0" "$(grep -c "^ConditionFirstBoot=" "$MNT/etc/systemd/system/lubancat-firstboot.service" 2>/dev/null || true)"
 ckhas "firstboot 排在 board-init 之后" "lubancat-board-init.service" "$(grep "^After=" "$MNT/etc/systemd/system/lubancat-firstboot.service" 2>/dev/null)"
 ck "firstboot 无 LubanCat-5 硬编码" "0" "$(grep -c "BOARD=LubanCat-5" "$MNT/usr/libexec/lubancat/firstboot.sh" 2>/dev/null || true)"
-SEL=/work/src/SBC-sig/build/board-init-selftest.sh
+SEL=$REPO/build/board-init-selftest.sh
 if [ -f "$SEL" ]; then
     SELFTOUT=$(bash "$SEL" "$BI" 2>&1)
     ck "映射表用例 PASS 数" "8" "$(printf "%s\n" "$SELFTOUT" | grep -c "^PASS")"
@@ -148,7 +149,7 @@ ck "audio unit 存在" "yes" "$([ -f "$AU" ] && echo yes || echo no)"
 ckhas "排在 alsa 恢复之后" "alsa-state.service" "$(grep "^After=" "$AU" 2>/dev/null)"
 ckhas "排在 lightdm 之后" "lightdm.service" "$(grep "^After=" "$AU" 2>/dev/null)"
 ck "已 enable 到 multi-user" "yes" "$([ -L "$MNT/etc/systemd/system/multi-user.target.wants/lubancat-audio-mixer.service" ] && echo yes || echo no)"
-ck "与 overlay/common 一致" "yes" "$(cmp -s "$AI" /work/src/SBC-sig/scripts/overlay/common/usr/libexec/lubancat/audio-init.sh && echo yes || echo no)"
+ck "与 overlay/common 一致" "yes" "$(cmp -s "$AI" "$REPO/scripts/overlay/common/usr/libexec/lubancat/audio-init.sh" && echo yes || echo no)"
 
 echo
 echo "--- G. 摄像头 3A（rkaiq 要装进镜像，不能只放 /opt/rpms）---"

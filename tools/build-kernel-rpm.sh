@@ -79,8 +79,15 @@ if ! command -v rpmbuild >/dev/null 2>&1; then
     # 反查本仓库在容器里挂到哪（同路径挂载 / 老布局都能命中），拿不到就退回旧默认
     cdst=$(docker inspect "$ctr" \
              --format '{{range .Mounts}}{{.Source}}|{{.Destination}}{{"\n"}}{{end}}' 2>/dev/null \
-           | awk -F'|' -v s="$REPO" '$1==s {print $2; exit}')
-    [ -n "$cdst" ] || cdst=/work/src/SBC-sig
+           | awk -F'|' -v s="$REPO" '
+                $1 == s { print $2; exit }
+                length($1) < length(s) && index(s, $1 "/") == 1 {
+                    print $2 "/" substr(s, length($1) + 2); exit
+                }')
+    [ -n "$cdst" ] || {
+        echo "ERROR: 容器 $ctr 没有挂载本仓库（$REPO）。先跑 scripts/init-env.sh" >&2
+        exit 2
+    }
 
     # --out 若给的是仓库内路径，映射成容器内路径
     if [ -n "$out_dir" ]; then
