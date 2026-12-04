@@ -7,8 +7,9 @@
 #         board_id() 的 ch2+ch3（rk3128 用 ch0+ch2）/ 直读 iio:device0，
 #         以及选型后 ln -sf、touch 标记、reboot 的动作序列
 #   剪掉  仅 Debian 才成立的段：apt install /boot/kerneldeb、apt-mark hold、
-#         /dev/disk/by-partlabel 等待与 mount /boot、追加 fstab、oem/userdata 分区、
-#         cp logo_kernel.bmp、service lightdm stop、init.d 的 LSB 头
+#         oem/userdata 分区、cp logo_kernel.bmp、service lightdm stop、init.d 的 LSB 头
+#   改写  /boot 挂载：厂商从 cmdline 的 root=/boot_part= 推导同盘分区后挂载并写 fstab；
+#         这里用 findmnt 取根的设备路径做等价推导（见 ensure_boot_mounted）
 #
 # 路径变量默认值等于厂商硬编码值，仅为构建机离线验证留出注入点：
 #   BOOT=/tmp/b IIO_BASE=/tmp/iio COMPAT_FILE=/tmp/compat \
@@ -332,6 +333,62 @@ board_id() {
 	BOARD_ID=$ADC_INDEX_H$ADC_INDEX_L
 	echo "BOARD_ID:"$BOARD_ID
 }
+
+# ---------------------------------------------------------------------------
+# /boot 挂载校正
+#   fstab 用固定 UUID 是快路径；这里再按「根分区所在磁盘」校验一次：
+#   SD 与 eMMC（或两块盘刷同一镜像）都可能让 UUID/LABEL 命中另一块盘的 boot 分区，
+#   表现是 /boot 里装着另一个系统的内核。厂商 boot_init.sh 从 root= 推导同盘分区
+#   （${Root_Part::-1}${boot_part}），这里用 findmnt 取根设备路径做等价推导。
+#   离线测试（BOOT 指向临时目录）自动跳过。
+# ---------------------------------------------------------------------------
+ensure_boot_mounted() {
+	[ "$BOOT" = "/boot" ] || return 0
+
+	local root_src disk boot_dev cur_src uuid fstab
+	fstab=${FSTAB:-/etc/fstab}
+	root_src=$(findmnt -no SOURCE / 2>/dev/null) || {
+		echo "boot-mount: 取根设备失败，跳过"; return 0; }
+
+	case "$root_src" in
+		/dev/mmcblk*p[0-9]*)           disk=${root_src%p*}; boot_dev="${disk}p2" ;;
+		/dev/nvme[0-9]*n[0-9]*p[0-9]*) disk=${root_src%p*}; boot_dev="${disk}p2" ;;
+		/dev/sd[a-z][0-9]*)            disk=${root_src%[0-9]}; boot_dev="${disk}2" ;;
+		*) echo "boot-mount: 未知根设备 $root_src，跳过"; return 0 ;;
+	esac
+
+	cur_src=$(findmnt -no SOURCE -M "$BOOT" 2>/dev/null || true)
+	if [ -n "$cur_src" ] && [ "$cur_src" = "$boot_dev" ]; then
+		echo "boot-mount: $BOOT 已正确挂载（$cur_src）"
+	elif [ -n "$cur_src" ]; then
+		echo "boot-mount: $BOOT 挂的是 $cur_src，应为 $boot_dev，重挂"
+		umount "$BOOT" 2>/dev/null || { echo "boot-mount: umount 失败，保持现状"; return 1; }
+		[ -b "$boot_dev" ] || { echo "boot-mount: $boot_dev 不存在"; return 1; }
+		mount "$boot_dev" "$BOOT" || { echo "boot-mount: 挂载 $boot_dev 失败"; return 1; }
+		echo "boot-mount: $BOOT -> $boot_dev（按根盘推导，根=$root_src）"
+	else
+		[ -b "$boot_dev" ] || { echo "boot-mount: $boot_dev 不存在"; return 1; }
+		mount "$boot_dev" "$BOOT" || { echo "boot-mount: 挂载 $boot_dev 失败"; return 1; }
+		echo "boot-mount: $BOOT -> $boot_dev（按根盘推导，根=$root_src）"
+	fi
+
+	# fstab 校正与挂载解耦：老镜像里是 LABEL=boot（不唯一），这里统一改成 UUID。
+	# 已挂对被跳过时也要改，否则"这次侥幸挂对、下次开机又挂错"。
+	uuid=$(blkid -s UUID -o value "$boot_dev" 2>/dev/null)
+	if [ -n "$uuid" ] && [ -f "$fstab" ]; then
+		if grep -qE "^[[:space:]]*UUID=$uuid[[:space:]]+/boot([[:space:]]|$)" "$fstab"; then
+			echo "boot-mount: $fstab 的 /boot 已指向 UUID=$uuid"
+		else
+			sed -i '\|^[[:space:]]*[^#].*[[:space:]]/boot[[:space:]]|d' "$fstab"
+			printf 'UUID=%s  /boot  ext2  defaults,noatime 0 2
+' "$uuid" >> "$fstab"
+			echo "boot-mount: $fstab 的 /boot 改写为 UUID=$uuid"
+		fi
+	fi
+	return 0
+}
+
+ensure_boot_mounted || true
 
 board_id
 board_info ${BOARD_ID} ${SOC_type}

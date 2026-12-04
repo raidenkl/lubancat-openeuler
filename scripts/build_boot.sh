@@ -432,7 +432,12 @@ mk_boot() {
         LOG "pack extboot image (ext2, ${boot_size}MiB)..."
         rm -f ${workdir}/boot.img
         truncate -s ${boot_size}M ${workdir}/boot.img
-        mkfs.ext2 -F -L boot -d ${extboot_dir} ${workdir}/boot.img >/dev/null
+        # 固定 boot 分区 UUID：rootfs 的 /etc/fstab 用它挂 /boot。
+        # 不能用 LABEL=boot —— SD 卡与板载 eMMC（或另一套系统）的 boot 分区 label 相同，
+        # systemd 按设备顺序会命中 mmcblk0p2（eMMC），SD 启动时 /boot 就挂错盘。
+        # 必须与 scripts/build_rootfs.sh 里的 boot_fs_uuid 一致。
+        boot_fs_uuid=${boot_fs_uuid:-b0070000-0000-4f00-8000-6c7562616e63}
+        mkfs.ext2 -F -L boot -U "${boot_fs_uuid}" -d ${extboot_dir} ${workdir}/boot.img >/dev/null
     else
         dd if=/dev/zero of=${workdir}/boot.img bs=1M count=${boot_size} status=progress
         mkfs.vfat -n boot ${workdir}/boot.img

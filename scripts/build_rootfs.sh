@@ -413,8 +413,13 @@ build_rootfs() {
 
     LOG "Set NTP and auto expand rootfs done."
 
-    echo "LABEL=rootfs  / ext4    defaults,noatime 0 0" > ${rootfs_dir}/etc/fstab
-    echo "LABEL=boot  /boot ext2    defaults,noatime 0 2" >> ${rootfs_dir}/etc/fstab
+    # 用 UUID 而不是 LABEL：SD 卡与 eMMC 上的 boot / rootfs 分区 label 完全相同，
+    # LABEL 会按设备顺序命中 eMMC，SD 启动时 /boot 挂到 mmcblk0p2（另一套系统）。
+    # rootfs 的 UUID 由 gen_rk_update.sh 用 tune2fs 固定；boot 的由 build_boot.sh mkfs -U 固定。
+    rootfs_fs_uuid=${rootfs_fs_uuid:-6f1c2a10-4b3e-4d55-9c8a-2f5d0b7e1a01}
+    boot_fs_uuid=${boot_fs_uuid:-b0070000-0000-4f00-8000-6c7562616e63}
+    echo "UUID=${rootfs_fs_uuid}  /      ext4  defaults,noatime 0 0" > ${rootfs_dir}/etc/fstab
+    echo "UUID=${boot_fs_uuid}  /boot  ext2  defaults,noatime 0 2" >> ${rootfs_dir}/etc/fstab
     LOG "Set fstab done."
 
     # 标记"这是构建机灌出来的 rootfs"。内核 rpm 的 %pre/%post 见到它就跳过挂载检查与
