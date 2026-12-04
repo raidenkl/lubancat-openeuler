@@ -166,7 +166,8 @@ use_local_u_boot() {
     # 宿主执行时 ${workdir} 可能是容器内 root 创建的；不可写就无法落产物
     if [ ! -w "${workdir}" ]; then
         ERROR "${workdir} 不可写（属主多为 root）。在宿主跑 u-boot 前先修一次："
-        ERROR "  docker exec oe-lubancat-build bash -c 'mkdir -p /work/src/SBC-sig/scripts/build/log /work/src/SBC-sig/scripts/build/u-boot && chown -R 1000:1000 /work/src/SBC-sig/scripts/build/log /work/src/SBC-sig/scripts/build/u-boot'"
+        ERROR "  修法：tools/build-image.sh 在宿主编 u-boot 前会自动 chown（host_uboot_prepare）；"
+        ERROR "        也可手工进容器给 scripts/build 及其 log/u-boot 子目录 chown"
         exit 2
     fi
     [ -n "${CROSS_COMPILE:-}" ] || { ERROR "CROSS_COMPILE 未设置（需要 ${workdir}/openeuler_gcc_arm64le/bin 交叉工具链）"; exit 2; }
@@ -176,7 +177,15 @@ use_local_u_boot() {
     # 的 -Werror=address 直接编不过），逐条豁免不现实，统一关掉 -Werror。
     export KCFLAGS="${KCFLAGS:-} -Wno-error"
 
-    LOG "build u-boot from source: defconfig=${defconfig} fragment=$(basename ${frag})"
+    # fragment 可多个：distro-boot.config 必选；conf 里 uboot_fragment 指定的可选
+    # （RK3566 需要 rk3566.config，靠 CONFIG_LOADER_INI 指向 RK3566MINIALL.ini）
+    local frags=("${frag}")
+    [ -n "${uboot_fragment:-}" ] && frags+=("${cur_dir}/configs/u-boot/${uboot_fragment}.config")
+    local f
+    for f in "${frags[@]}"; do
+        [ -f "$f" ] || { ERROR "缺少 fragment: $f"; exit 2; }
+    done
+    LOG "build u-boot from source: defconfig=${defconfig} fragments=$(for f in "${frags[@]}"; do printf '%s ' "$(basename "$f")"; done)"
 
     pushd "${ub}" >/dev/null
 
@@ -184,9 +193,9 @@ use_local_u_boot() {
         ERROR "make ${defconfig} 失败"; popd >/dev/null; exit 2; }
 
     # 叠加 fragment：merge_config.sh 是 kconfig 自带脚本，逐项合并并保留依赖
-    if ! scripts/kconfig/merge_config.sh -m .config "${frag}" >/dev/null 2>&1; then
+    if ! scripts/kconfig/merge_config.sh -m .config "${frags[@]}" >/dev/null 2>&1; then
         LOG "merge_config.sh 不可用，直接追加 fragment"
-        cat "${frag}" >> .config
+        cat "${frags[@]}" >> .config
     fi
     make ARCH=arm CROSS_COMPILE="${CROSS_COMPILE}" olddefconfig >/dev/null || {
         ERROR "make olddefconfig 失败"; popd >/dev/null; exit 2; }
@@ -281,7 +290,10 @@ else
 fi
 LOG "build u-boot..."
 
-if [[ "x${ubootconfig}" == "x" && "x${local_uboot_dir}" == "x" ]]; then # RaspberryPi & Radxa-Orion-O6
+# build_uboot_from_src=1 时必须源码编，哪怕 ubootconfig 与 local_uboot_dir 都空；
+# 否则会静默 Skip 并沿用上一块板的 u-boot 产物（RK3588 的 loader 配 RK3568 内核）。
+if [[ "x${ubootconfig}" == "x" && "x${local_uboot_dir}" == "x" \
+      && "${build_uboot_from_src:-0}" != "1" ]]; then # RaspberryPi & Radxa-Orion-O6
     LOG "Skip build u-boot."
 else
     if [ "${build_uboot_from_src:-0}" = "1" ]; then

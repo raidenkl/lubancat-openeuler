@@ -35,18 +35,28 @@ CONTAINER=${LTB_CONTAINER:-oe-lubancat-build}
 #   - LTB_CTR_WORKDIR 优先：老工作区（宿主任意目录挂到 /work/src/SBC-sig）
 #   - 否则从容器挂载表反查「本仓库被挂到容器哪里」：init-env.sh 用 -v "$REPO:$REPO"，
 #     于是容器内外路径一致，克隆到任意目录都能用
-#   - 都拿不到时退回历史默认 /work/src/SBC-sig
+#   - 都拿不到时明确报错（不再猜路径）
 ctr_workdir() {
     [ -n "${LTB_CTR_WORKDIR:-}" ] && { printf '%s' "$LTB_CTR_WORKDIR"; return; }
     local hit=""
     if command -v docker >/dev/null 2>&1; then
         hit=$(docker inspect "$CONTAINER" \
                 --format '{{range .Mounts}}{{.Source}}|{{.Destination}}{{"\n"}}{{end}}' 2>/dev/null \
-              | awk -F'|' -v s="$REPO" '$1==s {print $2; exit}')
+              | awk -F'|' -v s="$REPO" '
+                $1 == s { print $2; exit }
+                length($1) < length(s) && index(s, $1 "/") == 1 {
+                    print $2 "/" substr(s, length($1) + 2); exit
+                }')
     fi
-    printf '%s' "${hit:-/work/src/SBC-sig}"
+    printf '%s' "${hit}"
 }
 CTR_WORKDIR=$(ctr_workdir)
+
+# 旧默认值 /work/src/SBC-sig 在新式同路径挂载（-v "$REPO:$REPO"）下不存在，拿不到就
+# 明确报错、不猜路径。只在真正要进容器时检查（--stage uboot 纯宿主模式不受影响）。
+require_ctr_workdir() {
+    [ -n "$CTR_WORKDIR" ] || die "无法确定本仓库在容器 $CONTAINER 内的路径（容器未建或未挂载本仓库）。先跑 scripts/init-env.sh"
+}
 MATRIX=$SBC/boards/matrix.tsv
 BUILD_DIR=$SBC/build
 DISTRO_TAG=openEuler-24.03-LTS-SP3
@@ -76,6 +86,7 @@ usage() {
                                  rootfs=只做 rootfs.img
                                  boot=只打 boot.img（需 kernel 与 rootfs 已就绪）
   --uboot-env <host|container>   u-boot 源码编在哪跑（默认 host；容器没有 python2）
+  --uboot-prebuilt               内部用：u-boot 已由宿主完成，容器跳过
   --layout <vendor|gpt>          镜像布局（默认 vendor）
   -n, --name <name>              镜像名（默认自动生成）
   --kernel-branch <branch>       内核分支（默认取 matrix 的 kern_branch）
@@ -112,6 +123,7 @@ PKGLIST=""
 NAME=""
 STAGE=all
 UBOOT_ENV=host
+UBOOT_PREBUILT=0   # 1 = u-boot 已由宿主完成，容器不要再编
 LAYOUT=vendor
 CLEAN=none
 PURGE=none      # none | mid | all
@@ -144,6 +156,7 @@ while [ "$#" -gt 0 ]; do
         --stage)          need_arg "$@"; STAGE=$2; shift 2 ;;
         --uboot-env)      need_arg "$@"; UBOOT_ENV=$2; shift 2 ;;
         --uboot-env=*)    UBOOT_ENV=${1#*=}; shift ;;
+        --uboot-prebuilt) UBOOT_PREBUILT=1; shift ;;
         --stage=*)        STAGE=${1#*=}; shift ;;
         --layout)         need_arg "$@"; LAYOUT=$2; shift 2 ;;
         --layout=*)       LAYOUT=${1#*=}; shift ;;
@@ -542,7 +555,11 @@ preflight() {
     fi
 
     if [ "$STAGE" = all ] || [ "$STAGE" = uboot ]; then
-        if [ -z "$UBOOT_CFG" ]; then
+        # 源码编模式（build_uboot_from_src=1）的 u-boot.itb 是构建过程中才生成的
+        # （build_u-boot.sh 编完才回拷到 bin/u-boot/<board>/），不能要求它预先存在
+        local src_build
+        src_build=$(conf_get "$BOARD" build_uboot_from_src)
+        if [ -z "$UBOOT_CFG" ] && [ "${src_build:-0}" != "1" ]; then
             # 按 conf 的 local_uboot_dir 找，而不是按板名硬拼 bin/u-boot/<board>：
             # 同 SoC 家族的板子共用一份预编译 u-boot（例如 Cat-4/Cat-4IO 复用 lubancat-5 的）
             local ub="${LOCAL_UBOOT:-$SBC/bin/u-boot/$BOARD}"
@@ -641,6 +658,7 @@ host_uboot_prepare() {
 }
 
 host_uboot_mark() {
+    require_ctr_workdir
     # .done 由容器维护（root），宿主只读给它看
     local op=$1
     case "$op" in
@@ -675,6 +693,7 @@ stage_uboot_host() {
 }
 
 reexec_in_container() {
+    require_ctr_workdir
     local args=() a skip=0
     for a in "${ORIG_ARGS[@]}"; do
         if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -698,6 +717,8 @@ reexec_in_container() {
     # docker exec 没有 TTY，ask 会立刻 EOF/超时（"输入超时或 EOF"）。
     # -y 只影响确认块（ASSUME_YES 全局唯一用处），不会吞掉别的东西。
     args+=(-y)
+    # 宿主编完 u-boot 才 reexec；告诉容器"u-boot 已完成"，别再尝试在容器里编（没有 python2）
+    [ "$STAGE" = all ] && [ "$UBOOT_ENV" = host ] && args+=(--uboot-prebuilt)
 
     info "→ 其余阶段转入容器执行: $CONTAINER:$CTR_WORKDIR"
     exec docker exec -w "$CTR_WORKDIR" "$CONTAINER" tools/build-image.sh "${args[@]}" --uboot-env container
@@ -760,6 +781,8 @@ if [ "$IN_CONTAINER" = 0 ]; then
 fi
 
 # ---------- 执行 ----------
+# 透传给 build.sh：跳过 u-boot 编，但要求产物已存在
+[ "$UBOOT_PREBUILT" = 1 ] && export LTB_UBOOT_PREBUILT=1
 BUILD_SH_ARGS=(--board "$BOARD" -n "$NAME" -s "$SPEC" --layout "$LAYOUT" --cores "$JOBS")
 [ -n "$REPO_FILE" ] && BUILD_SH_ARGS+=(-r "$REPO_FILE")
 [ -n "$M_KDEF" ] && BUILD_SH_ARGS+=(-c "$M_KDEF")

@@ -212,7 +212,17 @@ else
     touch ${workdir}/.done
 fi
 
-if [[ $(cat ${workdir}/.done | grep u-boot) != "u-boot" ]];then
+# 宿主已编好 u-boot（build-image.sh --uboot-env host）时，容器不再重复编：
+# 容器里没有 python2，重复编必失败；且 u-boot 与板卡强绑定，不该由"完整构建清理"后的
+# .done 状态来推断。产物缺失就明确报错，不静默复用上一块板的 u-boot。
+if [ "${LTB_UBOOT_PREBUILT:-0}" = "1" ]; then
+    if [ ! -s ${workdir}/u-boot/uboot.img ]; then
+        echo "ERROR: LTB_UBOOT_PREBUILT=1 但 ${workdir}/u-boot/uboot.img 不存在" >&2
+        exit 2
+    fi
+    LOG "u-boot 由宿主完成（LTB_UBOOT_PREBUILT=1），容器跳过"
+    grep -qx u-boot ${workdir}/.done 2>/dev/null || echo u-boot >> ${workdir}/.done
+elif [[ $(cat ${workdir}/.done | grep u-boot) != "u-boot" ]];then
     bash ${cur_dir}/build_u-boot.sh
 fi
 
