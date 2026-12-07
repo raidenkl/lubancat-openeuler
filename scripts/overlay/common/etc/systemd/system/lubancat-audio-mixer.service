@@ -1,5 +1,5 @@
 [Unit]
-Description=LubanCat: enable ES8388 headphone output path (OUT1)
+Description=LubanCat: enable audio output path (ES8388 OUT1 / RK809 Playback Path=HP)
 Documentation=https://github.com/raidenkl/lubancat-openeuler/blob/main/docs/peripheral-verification.md
 # 必须排在发行版的 alsa 状态恢复之后，否则 asound.state 会把 OUT1 又写回 off。
 # openEuler 默认装 alsa-state(rdaemon) 与 alsa-restore，两者按 /etc/alsa/state-daemon.conf 二选一。

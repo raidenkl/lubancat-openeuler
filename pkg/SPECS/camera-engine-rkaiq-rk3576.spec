@@ -15,6 +15,7 @@ Requires:       libdrm
 Requires(post): systemd
 Requires(preun): systemd
 Conflicts:      camera-engine-rkaiq
+Conflicts:      camera-engine-rkaiq-rk356x
 
 %description
 RKAIQ 3A server (AE/AWB/AF) plus librkaiq and the IQ tuning database for
