@@ -474,7 +474,7 @@ cp: -r not specified; omitting directory '.../scripts/bin/u-boot/lubancat-5/pcie
 build-image.sh: 宿主 u-boot 构建失败
 ```
 
-原因：`scripts/bin/u-boot/<board>/` 下放了**子目录**（历史遗留的变体备份，如 `pcie-named/`），
+原因：`scripts/bin/u-boot/<soc>/` 下放了**子目录**（历史遗留的变体备份，如 `pcie-named/`），
 而 `scripts/build_u-boot.sh` 的预编译分支是 `cp ${local_uboot_dir}/* ...`，裸 `cp` 遇到目录返回非 0，
 脚本又是 `set -e`，于是一个无关目录就能把整个构建打断。
 

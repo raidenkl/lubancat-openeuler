@@ -435,5 +435,5 @@ rootfstype=ext4 root=UUID=6f1c2a10-… rd.shell boot_part=2
 | parameter.txt 生成（uboot/boot/rootfs:grow） | `scripts/gen_rk_update.sh` 第 150-165 行 |
 | rootfs UUID 与 uEnv `root=` 对齐 | `scripts/gen_rk_update.sh` 第 4 步注释段 |
 | 扩容（只 resize2fs） | `scripts/overlay/lubancat-5/usr/libexec/lubancat/growfs-rootfs.sh` |
-| 板级尺寸 | `scripts/boards/lubancat-{3,4,4io,5}.conf` 的 `boot_size` |
+| 板级尺寸 | `scripts/boards/{rk3566,rk3568,rk3576,rk3588}.conf` 的 `boot_size` |
 | 实机启动路径 | `serial-log.txt`：`DTB(Distro): rk-kernel.dtb` / `Found U-Boot script /boot.scr` / `[boot.cmd] overlays applied` |

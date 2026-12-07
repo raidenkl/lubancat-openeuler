@@ -82,7 +82,7 @@ lubancat-4_..._v0.7.0.img.xz
 git clone --branch v0.6.0-alpha6 git@github.com:raidenkl/lubancat-openeuler.git
 cd lubancat-openeuler
 ./scripts/fetch-sources.sh
-sudo ./scripts/build.sh -b lubancat-5 -s "$PWD/scripts/configs/common/rpmlist-lubancat-desktop"
+sudo ./scripts/build.sh -b lbc-develop-6.1 -s "$PWD/scripts/configs/common/rpmlist-lubancat-desktop"
 sha256sum scripts/build/*/*.img.xz      # 与 manifests/ 记录比对
 ```
 

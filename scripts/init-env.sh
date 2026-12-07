@@ -314,8 +314,8 @@ cat <<EOF
 环境就绪。下一步：
 
   tools/build-image.sh --list                      # 看板卡矩阵与状态
-  tools/build-image.sh --board lubancat-3 --desktop ukui -y
-  tools/build-image.sh --board lubancat-3 --desktop ukui --dry-run -V   # 只打印将执行的命令
+  tools/build-image.sh --soc rk3576 --desktop ukui -y
+  tools/build-image.sh --soc rk3576 --desktop ukui --dry-run -V   # 只打印将执行的命令
 
 产物在 scripts/build/<日期>/ 下，.img.xz 用 RKDevTool / upgrade_tool 烧写。
 EOF

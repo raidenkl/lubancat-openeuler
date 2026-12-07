@@ -43,7 +43,7 @@ cd lubancat-openeuler
 ./scripts/init-env.sh
 
 # 2) 出镜像（--dry-run -V 可先只看将执行的命令）
-tools/build-image.sh --board lubancat-3 --desktop ukui -y
+tools/build-image.sh --soc rk3576 --desktop ukui -y
 
 # 3) 产物在 scripts/build/<日期>/ 下，.img.xz 用 RKDevTool / upgrade_tool 烧写
 ```

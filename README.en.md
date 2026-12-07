@@ -47,7 +47,7 @@ cd lubancat-openeuler
 ./scripts/init-env.sh
 
 # 2) Build (--dry-run -V prints the commands without running them)
-tools/build-image.sh --board lubancat-3 --desktop ukui -y
+tools/build-image.sh --soc rk3576 --desktop ukui -y
 
 # 3) Output lands in scripts/build/<date>/; flash the .img.xz with RKDevTool or upgrade_tool
 ```

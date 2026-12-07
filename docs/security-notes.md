@@ -7,10 +7,10 @@
 
 | 项 | 值 | 位置 |
 |---|---|---|
-| 桌面用户 | `lubancat` | `scripts/boards/lubancat-5.conf` |
+| 桌面用户 | `lubancat` | `scripts/boards/rk3588.conf` |
 | 用户口令 | `lubancat`（SHA-512，salt `Sbc2026`） | 同上，`openssl passwd -6` |
 | root 口令 | `openeuler` | `scripts/chroot.sh` |
-| sudo | `lubancat ALL=(ALL) NOPASSWD:ALL` | `scripts/boards/lubancat-5.conf` |
+| sudo | `lubancat ALL=(ALL) NOPASSWD:ALL` | `scripts/boards/rk3588.conf` |
 | 桌面登录 | lightdm 自动登录，免密 | `50-autologin.conf` |
 | sshd | `PermitRootLogin yes`，允许密码登录 | 沿用 openEuler 默认 |
 
@@ -34,7 +34,7 @@ export LUBANCAT_DEFAULT_PASS='<your-password>'
 export LUBANCAT_SALT="$(openssl rand -hex 8)"
 ```
 
-`scripts/boards/lubancat-5.conf` 已按此方式参数化，未设置时回落到默认值。
+`scripts/boards/rk3588.conf` 已按此方式参数化，未设置时回落到默认值。
 
 > 注意：`Sbc2026` 这个 salt 只用于默认口令。**禁止**把它复用为任何其它用途的
 > salt 或密钥材料。

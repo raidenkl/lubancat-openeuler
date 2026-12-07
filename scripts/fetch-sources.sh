@@ -116,7 +116,7 @@ done
 if [ "$CHECK_ONLY" = "0" ]; then
     echo
     echo "源码就绪：${src_dir}"
-    echo "下一步：sudo ./scripts/build.sh -b lubancat-5 -s \"\$PWD/scripts/configs/common/rpmlist-lubancat-desktop\""
+    echo "下一步：sudo ./scripts/build.sh -b rk3588 -s \"\$PWD/scripts/configs/common/rpmlist-lubancat-desktop\""
 fi
 
 exit "$fail"

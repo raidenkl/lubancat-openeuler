@@ -37,16 +37,16 @@ tools/build-image.sh --list               # 看矩阵（含每块板的状态）
 tools/build-image.sh --soc rk356x --list  # 只看某个 SoC 家族
 
 # 非交互（CI / 批量）
-tools/build-image.sh --board lubancat-5 --desktop ukui -y
-tools/build-image.sh --board lubancat-5 --desktop none -y      # 无桌面
-tools/build-image.sh --board lubancat-5 --dry-run -V           # 只打印将执行的命令
+tools/build-image.sh --soc rk3588 --desktop ukui -y
+tools/build-image.sh --soc rk3588 --desktop none -y      # 无桌面
+tools/build-image.sh --soc rk3588 --dry-run -V           # 只打印将执行的命令
 
 # 分步
-tools/build-image.sh --board lubancat-3 --stage uboot -y       # 只编 u-boot（宿主编）
-tools/build-image.sh --board lubancat-3 --stage kernel -y      # 只编内核（rootfs 要装它的模块）
-tools/build-image.sh --board lubancat-3 --stage rootfs -y      # 只做 rootfs.img
-tools/build-image.sh --board lubancat-3 --stage boot -y        # 只打 boot.img（需 kernel+rootfs 就绪）
-tools/build-image.sh --board lubancat-5 --stage image -y       # 改 overlay 后只重打包
+tools/build-image.sh --soc rk3576 --stage uboot -y       # 只编 u-boot（宿主编）
+tools/build-image.sh --soc rk3576 --stage kernel -y      # 只编内核（rootfs 要装它的模块）
+tools/build-image.sh --soc rk3576 --stage rootfs -y      # 只做 rootfs.img
+tools/build-image.sh --soc rk3576 --stage boot -y        # 只打 boot.img（需 kernel+rootfs 就绪）
+tools/build-image.sh --soc rk3588 --stage image -y       # 改 overlay 后只重打包
 
 # 换 SoC / 换板卡之前先清中间产物（否则会复用上一个 SoC 的内核与打包中间件）
 tools/build-image.sh --purge         # 清内核/rkpack/rootfs/中间镜像/断点/日志，保留工具链与历史输出
@@ -193,26 +193,26 @@ u-boot 用 EVB 的 u-boot 设备树（`rk3576_defconfig`）是**正确**的：ex
 - **桌面只有 `ukui` / `none` 两档**。`none` 走 `rpmlist-headless`，镜像里不含
   UKUI/lightdm；**不要**用 `-s headless`，那个词在 `build_rootfs.sh:178` 是空操作，
   出来的镜像仍然带桌面。
-- 镜像名默认 `openEuler-24.03-LTS-SP3-<Board>-aarch64-<ukui|headless>-<version>-<日期>`，
+- 镜像名默认 `openEuler-24.03-LTS-SP3-<SOC>-aarch64-<ukui|headless>-<version>-<日期>`，
   可用 `-n` 覆盖。
-- 切换板卡时脚本会自动清 `build/.done`、`build/boot.img`，避免把上一块板的
+- 切换 SoC 时脚本会自动清 `build/.done`、`build/boot.img`，避免把上一块板的
   boot 打进新镜像。
-- 非交互环境下不给 `--board` 会直接 `exit 2`（不会挂起等输入）。
+- 非交互环境下不给 `--soc` 会直接 `exit 2`（不会挂起等输入）。
 
 ## 直接调用底层脚本（排障时用）
 
 ```bash
 sudo ./scripts/build.sh \
-  --board lubancat-5 \
+  --soc rk3588 \
   -c lubancat_linux_rk3588_defconfig \
-  -b lubancat-5 \
+  -b lbc-develop-6.1 \
   -s "$PWD/scripts/configs/common/rpmlist-lubancat-desktop" \
   --layout vendor
 ```
 
 关键点：
 
-- `--board` 才选板卡；**`-b` 是内核分支，不是板卡**（早期文档写成 `-b lubancat-5`
+- `--soc` 才选板卡；**`-b` 是内核分支，不是板卡**（早期文档写成 `-b lbc-develop-6.1`
   会把分支设成 `lubancat-5` 而板卡仍是默认值）。
 - `-s` 必须传**文件完整路径**。`build_rootfs.sh` 的白名单只认
   `headless/xfce/ukui/dde/gnome/devstation`，`lubancat-desktop` 不在其中。
@@ -224,10 +224,10 @@ sudo ./scripts/build.sh \
 
 ```bash
 # 推荐
-tools/build-image.sh --board lubancat-5 --stage image -y
+tools/build-image.sh --soc rk3588 --stage image -y
 
 # 等价底层命令
-cd scripts && sudo bash gen_rk_update.sh -n <镜像名> -b lubancat-5
+cd scripts && sudo bash gen_rk_update.sh -n <镜像名> -b lbc-develop-6.1
 ```
 
 注意：`rootfs.img` 若被残留 loop 挂载占用，第二次挂载会变成只读并导致打包失败
@@ -253,14 +253,22 @@ tools/build-rpms.sh camera-engine-rkaiq-rk3576   # 只构建一个
 - 交叉打包靠 `pkg/rpmrc-aarch64` 里的 `buildarch_compat: x86_64: aarch64`
   （没有这行，x86_64 容器会报 `No compatible architectures found for build`）
 
-## 新增一块板卡
+## 新增一个 SoC / 板卡变体
+
+> 构建入口按 **SoC** 组织：`--soc rk3566|rk3568|rk3576|rk3588`。一份镜像覆盖该系列
+> 所有板卡（`extboot_generic_first=1`，首启由 board-init 按 SARADC 判板并切 dtb/uEnv）。
+> **同 SoC 的新板卡通常不需要新 conf**：只要 board-init 映射表里有它的 SARADC ID，
+> 且 `boot.img` 的 dtb/overlay 覆盖了它的设备树即可。
+
+仅在**新增一个全新 SoC** 时需要：
 
 1. `scripts/boards/matrix.tsv` 加一行（6 列：family / board / kern_defconfig /
-   kern_branch / status / note），`status` 先写 `blocked:<缺什么>`
-2. `cp scripts/boards/lubancat-5.conf scripts/boards/<board>.conf`，改这几个变量：
+   kern_branch / status / note），**family 与 board 都写 SoC 名**，
+   `status` 先写 `blocked:<缺什么>`
+2. `cp scripts/boards/rk3588.conf scripts/boards/<soc>.conf`，改这几个变量：
    `dtb_name`、`soc_name`、`local_uboot_dir`、`boot_size`、
    `extboot_generic_dtb` / `extboot_generic_uenv`
-3. `scripts/bin/u-boot/<board>/` 放 `u-boot.itb` + `MiniLoaderAll.bin`
+3. `scripts/bin/u-boot/<soc>/` 放 `u-boot.itb` + `MiniLoaderAll.bin`
    （源码编或从厂商 BSP 取，见 `matrix.tsv` 注释与下节）
 4. **板型识别不用复制**：`scripts/overlay/common/usr/libexec/lubancat/board-init.sh`
    全系共用一份，映射表移植自厂商 `debian12/overlay/etc/init.d/boot_init.sh`。
@@ -271,6 +279,7 @@ tools/build-rpms.sh camera-engine-rkaiq-rk3576   # 只构建一个
    librknnrt、rkaiq（构建期装进 rootfs）、ttyS2 屏蔽）
 6. `tools/build-image.sh --list` 确认出现，`--dry-run -V` 确认参数
 7. `--stage uboot → boot → rootfs → image` 分段跑，烧写验收后把 `status` 改成 `verified`
+   （同 SoC 的不同板卡都要各烧一次，确认 board-init 判板正确）
 
 `matrix.tsv` 里**不重复** `dtb_name` / `soc_name` / `boot_size` 等取值 ——
 它们只以 `boards/<board>.conf` 为准，避免两处漂移。
@@ -295,7 +304,7 @@ Cat-0/1/2 的 `soc_name` 必须写 `rk356x`，Cat-4（RK3588S）必须写 `rk358
 `rk3566.config` 是 fragment，必须「先 `make rk3568_defconfig`，再用
 `scripts/sync-fragment.sh` 叠加」；当前 `build_u-boot.sh:110` 是裸 `make ${ubootconfig}`，
 **源码编 RK3566 前要先补这段 fragment 处理**，否则配置会落回 rk3568 而缺 3566 项。
-走预编译 `bin/u-boot/<board>/` 则不受影响（`ubootconfig` 留空即可）。
+走预编译 `bin/u-boot/<soc>/` 则不受影响（`ubootconfig` 留空即可）。
 
 ## 烧写
 

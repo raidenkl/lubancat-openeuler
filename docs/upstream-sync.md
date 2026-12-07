@@ -42,7 +42,7 @@ git diff --stat upstream/master -- scripts documents
 | `scripts/bin/tools/rockchip/rk3588-pack/rkImageMaker` | 仅 chmod +x | C2 | 同上 |
 | `scripts/gen_rk_update.sh` | 新增/修改 | C3/C11 | vendor 布局出 `update.img`；C11 起 SoC 参数化（loader 前缀 / MINIALL.ini / rkImageMaker 标签） |
 | `scripts/mk_initrd.sh` | 新增 | C3 | chroot 内生成 aarch64 initramfs |
-| `scripts/boards/lubancat-5.conf` | 新增 | C3 | LubanCat-5 板级配置 |
+| `scripts/boards/rk3588.conf` | 新增 | C3 | LubanCat-5 板级配置 |
 | `scripts/overlay/lubancat-5/**` | 新增 | C3 | 板型识别服务与脚本；本次 firstboot.sh 首启删除 `/etc/lubancat/build-host` |
 | `scripts/configs/common/{boot.cmd,lubancat_linux_rk3588_defconfig,rpmlist-lubancat-desktop}` | 新增 | C3 | 板卡启动脚本 / 内核配置 / 包清单 |
 | `scripts/bin/{libmali,multimedia,npu,u-boot/lubancat-5}` | 新增 | C4 | 厂商二进制 |

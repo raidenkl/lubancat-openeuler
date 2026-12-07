@@ -11,10 +11,10 @@
 # 用法：
 #   tools/build-image.sh                       # 交互菜单
 #   tools/build-image.sh --list                # 列出矩阵
-#   tools/build-image.sh --board lubancat-5 --desktop ukui -y
+#   tools/build-image.sh --soc rk3588 --desktop ukui -y
 #   tools/build-image.sh --soc rk356x --list
-#   tools/build-image.sh --board lubancat-5 --stage image -y
-#   tools/build-image.sh --board lubancat-5 --dry-run -V
+#   tools/build-image.sh --soc rk3588 --stage image -y
+#   tools/build-image.sh --soc rk3566 --dry-run -V
 #
 # 说明：本脚本只做「选择 + 校验 + 编排」，不修改 scripts/build.sh 的参数语义。
 #       dtb_name / soc_name / boot_size / local_uboot_dir / ubootconfig 等
@@ -74,8 +74,8 @@ usage() {
 用法: build-image.sh [选项]
 
 选择（都不给则进交互菜单）:
-  --soc <rk356x|rk3576|rk3588>   先按 SoC 家族过滤（rk3566/rk3568→rk356x，rk3588s→rk3588）
-  --board <name>                 直接指定板卡，隐含非交互
+  --soc <rk3566|rk3568|rk3576|rk3588>
+                                 选择 SoC，构建该系列的通用镜像（一份镜像覆盖同族所有板卡）
   --desktop <ukui|none>          桌面（默认 ukui）；none 出无桌面镜像
   --pkglist <file>               直接指定包清单文件（覆盖 --desktop）
 
@@ -110,8 +110,8 @@ usage() {
 
 示例:
   build-image.sh --list
-  build-image.sh --board lubancat-5 --desktop none -y
-  build-image.sh --board lubancat-5 --stage image -y
+  build-image.sh --soc rk3588 --desktop none -y
+  build-image.sh --soc rk3588 --stage image -y
 EOF
 }
 
@@ -145,8 +145,6 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --soc)            need_arg "$@"; SOC=$2; shift 2 ;;
         --soc=*)          SOC=${1#*=}; shift ;;
-        --board)          need_arg "$@"; BOARD=$2; shift 2 ;;
-        --board=*)        BOARD=${1#*=}; shift ;;
         --desktop)        need_arg "$@"; DESKTOP=$2; shift 2 ;;
         --desktop=*)      DESKTOP=${1#*=}; shift ;;
         --pkglist)        need_arg "$@"; PKGLIST=$2; shift 2 ;;
@@ -191,14 +189,12 @@ sed '1s/^\xEF\xBB\xBF//' "$MATRIX" > "$MATRIX_DATA"
 # ---------- 工具函数 ----------
 normalize_soc() {
     case "$1" in
-        rk3566|rk3568|rk356x) printf 'rk356x' ;;
-        rk3576)               printf 'rk3576' ;;
-        rk3588|rk3588s)       printf 'rk3588' ;;
-        *)                    return 1 ;;
+        rk3566|rk3568|rk3576|rk3588) printf '%s' "$1" ;;
+        *) return 1 ;;
     esac
 }
 
-board_display() { printf '%s' "$1" | sed 's/^lubancat-/LubanCat-/'; }
+board_display() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
 # matrix_row <board> → family<TAB>board<TAB>kdef<TAB>branch<TAB>status<TAB>note
 matrix_row() {
@@ -235,7 +231,7 @@ ask() {
     printf '%s' "$prompt"
     if ! IFS= read -r -t "$timeout" REPLY; then
         printf '\n' >&2
-        die "输入超时或 EOF（非交互环境请用 --board 指定板卡）"
+        die "输入超时或 EOF（非交互环境请用 --soc 指定 SoC）"
     fi
     [ -n "$REPLY" ] || REPLY=$def
 }
@@ -254,20 +250,20 @@ run() {
 print_list() {
     local soc_filter=${1:-}
     if [ "$LIST_FMT" = tsv ]; then
-        printf '#family\tboard\tsoc_name\tdtb_name\tboot_size\tkern_defconfig\tstatus\n'
+        printf '#soc\tsoc_name\tdtb_name\tboot_size\tkern_defconfig\tstatus\n'
         while IFS=$'\t' read -r family board kdef _ status _; do
             case "$family" in ''|'#'*) continue ;; esac
             [ -z "$soc_filter" ] || [ "$family" = "$soc_filter" ] || continue
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$family" "$board" "$(conf_get "$board" soc_name)" \
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+                "$family" "$(conf_get "$board" soc_name)" \
                 "$(conf_get "$board" dtb_name)" "$(conf_get "$board" boot_size)" \
                 "$kdef" "$status"
         done < "$MATRIX_DATA"
         return 0
     fi
 
-    printf '%-8s %-12s %-10s %-28s %-6s %s\n' FAMILY BOARD SOC_NAME DTB_NAME BOOT STATUS
-    printf '%-8s %-12s %-10s %-28s %-6s %s\n' -------- ------------ ---------- ---------------------------- ------ ------
+    printf '%-8s %-10s %-28s %-6s %s\n' SOC SOC_NAME DTB_NAME BOOT STATUS
+    printf '%-8s %-10s %-28s %-6s %s\n' -------- ---------- ---------------------------- ------ ------
     while IFS=$'\t' read -r family board kdef _ status _; do
         case "$family" in ''|'#'*) continue ;; esac
         [ -z "$soc_filter" ] || [ "$family" = "$soc_filter" ] || continue
@@ -275,67 +271,37 @@ print_list() {
         soc=$(conf_get "$board" soc_name)
         dtb=$(conf_get "$board" dtb_name)
         boot=$(conf_get "$board" boot_size)
-        printf '%-8s %-12s %-10s %-28s %-6s %s\n' \
-            "$family" "$board" "${soc:--}" "${dtb:--}" "${boot:--}" "$status"
+        printf '%-8s %-10s %-28s %-6s %s\n' \
+            "$family" "${soc:--}" "${dtb:--}" "${boot:--}" "$status"
     done < "$MATRIX_DATA"
     info ""
     info "桌面可选: ukui（默认） | none（headless，无 UKUI/lightdm）"
-    info "用法示例: $PROG --board lubancat-5 --desktop ukui -y"
+    info "用法示例: $PROG --soc rk3566 --desktop ukui -y"
 }
 
 # ---------- 交互菜单 ----------
 pick_soc() {
-    local fams=(rk3588 rk3576 rk356x)
-    local i n reply
+    local socs=() notes=() b n i reply
+    while IFS=$'\t' read -r _ b _ _ _ n; do
+        case "$b" in ''|'#'*) continue ;; esac
+        socs+=("$b"); notes+=("$n")
+    done < "$MATRIX_DATA"
+    [ "${#socs[@]}" -gt 0 ] || die "matrix 里没有 SoC 行"
+
     info ""
-    info "[1/3] 选择 SoC 家族:"
-    for i in "${!fams[@]}"; do
-        n=$(family_count "${fams[$i]}")
-        printf '  %d) %-8s (%s 块板)\n' "$((i + 1))" "${fams[$i]}" "$n"
+    info "[1/2] 选择 SoC（每个 SoC 产出一份通用镜像，覆盖该系列所有板卡）:"
+    for i in "${!socs[@]}"; do
+        printf '  %d) %-8s %s\n' "$((i + 1))" "$(board_display "${socs[$i]}")" "${notes[$i]}"
     done
     while :; do
-        ask "选择 [1-${#fams[@]}]，默认 1，q 退出: " 1
+        ask "选择 [1-${#socs[@]}]，默认 1，q 退出: " 1
         reply=$REPLY
         case "$reply" in
             q|Q) die "已取消" ;;
         esac
-        if printf '%s' "$reply" | grep -qE '^[0-9]+$' && [ "$reply" -ge 1 ] && [ "$reply" -le "${#fams[@]}" ]; then
-            SOC=${fams[$((reply - 1))]}
-            return 0
-        fi
-        warn "无效输入: $reply"
-    done
-}
-
-pick_board() {
-    local boards=() b i reply
-    while IFS= read -r b; do
-        [ -n "$b" ] && boards+=("$b")
-    done < <(family_boards "$SOC")
-    [ "${#boards[@]}" -gt 0 ] || die "family $SOC 下没有板卡（检查 $MATRIX）"
-
-    info ""
-    info "[2/3] 选择板卡（SoC 家族: $SOC）:"
-    for i in "${!boards[@]}"; do
-        b=${boards[$i]}
-        local row status dtb boot soc
-        row=$(matrix_row "$b")
-        status=$(printf '%s' "$row" | cut -f5)
-        dtb=$(conf_get "$b" dtb_name)
-        boot=$(conf_get "$b" boot_size)
-        soc=$(conf_get "$b" soc_name)
-        printf '  %d) %-12s soc=%-8s dtb=%-28s boot=%-4s [%s]\n' \
-            "$((i + 1))" "$(board_display "$b")" "${soc:--}" "${dtb:--}" "${boot:--}" "$status"
-    done
-    while :; do
-        ask "选择 [1-${#boards[@]}]，默认 1，b 返回上一层: " 1
-        reply=$REPLY
-        case "$reply" in
-            b|B) pick_soc; return 0 ;;
-            q|Q) die "已取消" ;;
-        esac
-        if printf '%s' "$reply" | grep -qE '^[0-9]+$' && [ "$reply" -ge 1 ] && [ "$reply" -le "${#boards[@]}" ]; then
-            BOARD=${boards[$((reply - 1))]}
+        if printf '%s' "$reply" | grep -qE '^[0-9]+$' && \
+           [ "$reply" -ge 1 ] && [ "$reply" -le "${#socs[@]}" ]; then
+            SOC=${socs[$((reply - 1))]}
             return 0
         fi
         warn "无效输入: $reply"
@@ -363,7 +329,8 @@ pick_desktop() {
 
 # ---------- 主流程 ----------
 if [ -n "$SOC" ]; then
-    SOC=$(normalize_soc "$SOC") || die "未知 SoC: ${SOC}（可用: rk356x rk3576 rk3588）"
+    _soc_norm=$(normalize_soc "$SOC") ||         die "未知 SoC: $SOC（可用: rk3566 rk3568 rk3576 rk3588）"
+    SOC=$_soc_norm
 fi
 
 if [ "$DO_LIST" = 1 ]; then
@@ -446,22 +413,24 @@ case "$LIST_FMT" in
 esac
 
 # 双模判定：参数优先，其次看是否交互终端
-if [ -z "$BOARD" ]; then
+if [ -z "$SOC" ]; then
     if [ "$NONINTERACTIVE" = 1 ] || [ -n "${CI:-}" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
-        print_list "$SOC" >&2
-        die "未指定 --board，且当前不是交互终端（CI 环境请显式传 --board）"
+        print_list >&2
+        die "未指定 --soc，且当前不是交互终端（CI 环境请显式传 --soc）"
     fi
     pick_soc
-    pick_board
     pick_desktop
 fi
 
-# 板卡合法性
+# 内部统一：下游 build.sh / build_u-boot.sh 与 conf 仍按 board 名加载，board == soc
+BOARD=$SOC
+
+# SoC 合法性
 if ! matrix_has_board "$BOARD"; then
     {
-        printf '%s: 未知板卡: %s\n' "$PROG" "$BOARD"
-        printf '可用板卡:\n'
-        awk -F'\t' '!/^#/ && NF {printf "  %-8s %s\n", $1, $2}' "$MATRIX_DATA"
+        printf '%s: 未知 SoC: %s\n' "$PROG" "$SOC"
+        printf '可用 SoC:\n'
+        awk -F'\t' '!/^#/ && NF {printf "  %-8s %s\n", $2, $6}' "$MATRIX_DATA"
     } >&2
     exit 2
 fi
@@ -473,7 +442,7 @@ M_BRANCH=$(printf '%s' "$ROW" | cut -f4)
 M_STATUS=$(printf '%s' "$ROW" | cut -f5)
 
 if [ -n "$SOC" ] && [ "$SOC" != "$M_FAMILY" ]; then
-    die "板卡 $BOARD 属于 $M_FAMILY，与 --soc $SOC 冲突"
+    die "SoC $SOC 与 matrix 里的 family $M_FAMILY 不一致"
 fi
 
 if [ "$M_STATUS" != verified ] && [ "$M_STATUS" != buildable ] && [ "$FORCE" = 0 ]; then
@@ -561,7 +530,7 @@ preflight() {
         src_build=$(conf_get "$BOARD" build_uboot_from_src)
         if [ -z "$UBOOT_CFG" ] && [ "${src_build:-0}" != "1" ]; then
             # 按 conf 的 local_uboot_dir 找，而不是按板名硬拼 bin/u-boot/<board>：
-            # 同 SoC 家族的板子共用一份预编译 u-boot（例如 Cat-4/Cat-4IO 复用 lubancat-5 的）
+            # 同 SoC 家族的板子共用一份预编译 u-boot（rk3588 一份预编译给 Cat-5/4/4IO 共用）
             local ub="${LOCAL_UBOOT:-$SBC/bin/u-boot/$BOARD}"
             [ -s "$ub/u-boot.itb" ] || {
                 warn "缺预编译 u-boot: $ub/u-boot.itb（conf 的 local_uboot_dir；见 docs/building.md 新增板卡节）"
@@ -586,7 +555,7 @@ preflight() {
 
 if [ "$VERBOSE" = 1 ]; then
     info "-------------------- 构建参数 --------------------"
-    info "板卡        : $BOARD ($(board_display "$BOARD"))"
+    info "SoC         : $SOC ($(board_display "$SOC"))"
     info "SoC 家族    : $M_FAMILY   conf soc_name: ${SOC_NAME:--}"
     info "dtb         : ${DTB:--}（校验用；conf 里 dtb_name）"
     GF=$(conf_get "$BOARD" extboot_generic_first)
@@ -705,12 +674,12 @@ reexec_in_container() {
     done
 
     # 交互模式下 ORIG_ARGS 是空的（用户只敲了 build-image.sh），板卡/桌面只存在于
-    # 本进程的变量里。不补上去，容器里的新实例就没有 --board —— 而 docker exec 不带
-    # TTY，第二个实例无法再弹菜单，只能 die "未指定 --board"。
+    # 本进程的变量里。不补上去，容器里的新实例就没有 --soc —— 而 docker exec 不带
+    # TTY，第二个实例无法再弹菜单，只能 die "未指定 --soc"。
     # 只补关键字（跨宿主/容器都成立）：SPEC/KERNEL_URL 是宿主绝对路径，容器里不存在，
     # 由容器自己按 --desktop 重算；-n 补上是为了让容器内镜像名与确认框显示的一致
     # （否则容器会按自己的时间戳重新生成）。重复传无妨，后面的赋值覆盖前面的。
-    args+=(--board "$BOARD" --desktop "$DESKTOP" --layout "$LAYOUT")
+    args+=(--soc "$SOC" --desktop "$DESKTOP" --layout "$LAYOUT")
     [ -n "$NAME" ] && args+=(-n "$NAME")
 
     # 宿主这次已经确认过了（reexec 只会在确认块之后被调用），容器里不能再问一遍：
@@ -749,7 +718,11 @@ if [ "$IN_CONTAINER" = 0 ]; then
         all)
             if [ "$UBOOT_ENV" = host ]; then
                 if [ "$DRY_RUN" = 1 ]; then
-                    info "[dry-run] 宿主: bash scripts/build_u-boot.sh --board $BOARD（源码编）"
+                    if [ "$(conf_get "$BOARD" build_uboot_from_src)" = "1" ]; then
+                        info "[dry-run] 宿主: bash scripts/build_u-boot.sh --board $BOARD（源码编）"
+                    else
+                        info "[dry-run] 宿主: 用预编译 u-boot（$(conf_get "$BOARD" local_uboot_dir)）"
+                    fi
                     # 显式列出实际会转发给容器的参数：交互模式下 ORIG_ARGS 为空时，
                     # 全靠这里补的 --board/--desktop/--layout/-n，写出来才看得出透传有没有丢
                     dr_args="--board $BOARD --desktop $DESKTOP --layout $LAYOUT"
@@ -764,7 +737,11 @@ if [ "$IN_CONTAINER" = 0 ]; then
         uboot)
             if [ "$UBOOT_ENV" = host ]; then
                 if [ "$DRY_RUN" = 1 ]; then
-                    info "[dry-run] 宿主: bash scripts/build_u-boot.sh --board $BOARD（源码编）"
+                    if [ "$(conf_get "$BOARD" build_uboot_from_src)" = "1" ]; then
+                        info "[dry-run] 宿主: bash scripts/build_u-boot.sh --board $BOARD（源码编）"
+                    else
+                        info "[dry-run] 宿主: 用预编译 u-boot（$(conf_get "$BOARD" local_uboot_dir)）"
+                    fi
                     exit 0
                 fi
                 stage_uboot_host

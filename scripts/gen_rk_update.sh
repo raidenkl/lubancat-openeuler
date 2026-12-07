@@ -18,7 +18,7 @@ Pack openEuler boot.img/rootfs.img into a Rockchip vendor-layout update.img.
 
 Options:
   -n, --name NAME      Image name, default: openEuler-LubanCat-5-aarch64-vendor
-  -b, --board BOARD    Board config in boards/, default: lubancat-5
+  -b, --board BOARD    Board/SoC config in boards/, default: rk3588
   -h, --help           Show this help.
 "
 
@@ -34,7 +34,7 @@ default_param()
     rkpack_dir=${workdir}/rkpack
     outputdir=${workdir}/$(date +'%Y-%m-%d')
     name=openEuler-LubanCat-5-aarch64-vendor
-    board=lubancat-5
+    board=rk3588
     nonfree_bin_dir=${cur_dir}/bin
     # 上游已跟踪的 Rockchip 打包工具（afptool / rkImageMaker）
     # afptool / rkImageMaker 与 SoC 无关，各板共用；只保留覆盖位
