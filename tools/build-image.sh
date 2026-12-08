@@ -4,7 +4,7 @@
 #
 # tools/build-image.sh —— LubanCat openEuler 镜像统一构建入口
 #
-#   第一层选 SoC 家族 → 第二层选该家族的板卡 → 第三层选桌面（ukui / none），
+#   第一层选 SoC → 第二层选桌面（ukui / mate / none），
 #   然后一条龙出镜像。所有板卡信息来自 scripts/boards/matrix.tsv，
 #   新增一块板卡只需在那里加一行 + 一份 boards/<board>.conf。
 #
@@ -76,7 +76,7 @@ usage() {
 选择（都不给则进交互菜单）:
   --soc <rk3566|rk3568|rk3576|rk3588>
                                  选择 SoC，构建该系列的通用镜像（一份镜像覆盖同族所有板卡）
-  --desktop <ukui|none>          桌面（默认 ukui）；none 出无桌面镜像
+  --desktop <ukui|mate|none>     桌面（默认 ukui）；mate 为轻量 GTK 桌面；none 出无桌面镜像
   --pkglist <file>               直接指定包清单文件（覆盖 --desktop）
 
 构建:
@@ -275,7 +275,7 @@ print_list() {
             "$family" "${soc:--}" "${dtb:--}" "${boot:--}" "$status"
     done < "$MATRIX_DATA"
     info ""
-    info "桌面可选: ukui（默认） | none（headless，无 UKUI/lightdm）"
+    info "桌面可选: ukui（默认） | mate（轻量 GTK） | none（headless，无桌面）"
     info "用法示例: $PROG --soc rk3566 --desktop ukui -y"
 }
 
@@ -311,16 +311,17 @@ pick_soc() {
 pick_desktop() {
     local reply
     info ""
-    info "[3/3] 选择桌面:"
-    info "  1) ukui     （桌面，含 UKUI/lightdm/onboard）[默认]"
-    info "  2) none     （headless，无桌面）"
+    info "[2/2] 选择桌面:"
+    info "  1) ukui     （UKUI/lightdm/onboard）[默认]"
+    info "  2) mate     （轻量 GTK 桌面，适合 RK356x / 1GB 内存）"
+    info "  3) none     （headless，无桌面）"
     while :; do
-        ask "选择 [1-2]，默认 1，b 返回上一层: " 1
+        ask "选择 [1-3]，默认 1，q 退出: " 1
         reply=$REPLY
         case "$reply" in
             1|"") DESKTOP=ukui; return 0 ;;
-            2)    DESKTOP=none; return 0 ;;
-            b|B)  pick_soc; pick_board; pick_desktop; return 0 ;;
+            2)    DESKTOP=mate; return 0 ;;
+            3)    DESKTOP=none; return 0 ;;
             q|Q)  die "已取消" ;;
             *)    warn "无效输入: $reply" ;;
         esac
@@ -459,12 +460,16 @@ else
             SPEC=$SBC/configs/common/rpmlist-lubancat-desktop
             DESK_TAG=ukui
             ;;
+        mate)
+            SPEC=$SBC/configs/common/rpmlist-mate
+            DESK_TAG=mate
+            ;;
         none)
             SPEC=$SBC/configs/common/rpmlist-headless
             DESK_TAG=headless
             ;;
         *)
-            die "未知 --desktop: $DESKTOP（可用: ukui none）"
+            die "未知 --desktop: $DESKTOP（可用: ukui mate none）"
             ;;
     esac
 fi
