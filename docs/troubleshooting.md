@@ -459,18 +459,25 @@ dnf install -y --nogpgcheck /opt/rpms/camera-engine-rkaiq-*.rpm
 # 2) 重新出镜像（已修）：conf 里改成构建期 rpm -ivh，装完不留 rpm
 ```
 
-装好后确认：`rpm -q camera-engine-rkaiq-rk3576`、`ls /etc/iqfiles | wc -l`（rk3576 是 12）。
-`rkaiq_3A.service` 默认启用。没接摄像头时它会因 media 拓扑缺失退出，5 次后进 failed ——
-`systemctl --failed` 里看到它是预期噪音；接上摄像头（并打开 uEnv 的 dtoverlay）后自动恢复正常。
-确实不用 3A 时：`systemctl disable --now rkaiq_3A.service`。
+装好后确认：包名和 iqfiles 数量随 SoC 不同：
+
+| SoC | 包名 | `/etc/iqfiles` 数量 |
+|---|---|---|
+| rk3566 / rk3568 | `camera-engine-rkaiq-rk356x` | 36 |
+| rk3576 | `camera-engine-rkaiq-rk3576` | 12 |
+| rk3588 | `camera-engine-rkaiq` | 14 |
+
+`rkaiq_3A.service` 默认启用。没接摄像头时它启动后因 media 拓扑缺失自行退出
+（`Active: inactive (dead)`，退出码 0，不是 failed），接上摄像头（并打开 uEnv 的
+dtoverlay）后重启服务即可工作。确实不用 3A 时：`systemctl disable --now rkaiq_3A.service`。
 
 ## 宿主 u-boot 阶段失败：`cp: -r not specified; omitting directory`
 
 现象（`tools/build-image.sh` 走到 u-boot 阶段就退出）：
 
 ```
-cp .../scripts/bin/u-boot/lubancat-5/MiniLoaderAll.bin .../u-boot.itb .../scripts/build/u-boot
-cp: -r not specified; omitting directory '.../scripts/bin/u-boot/lubancat-5/pcie-named'
+cp .../scripts/bin/u-boot/rk3588/MiniLoaderAll.bin .../u-boot.itb .../scripts/build/u-boot
+cp: -r not specified; omitting directory '.../scripts/bin/u-boot/rk3588/pcie-named'
 build-image.sh: 宿主 u-boot 构建失败
 ```
 
@@ -486,7 +493,7 @@ grep -n "cp -a \${local_uboot_dir}" scripts/build_u-boot.sh
 
 # 2) 清掉多余目录（子目录通常是 root 建的，要用容器删）
 ls scripts/bin/u-boot/*/ | grep -v '://' | head
-docker exec oe-lubancat-build rm -rf /work/src/SBC-sig/scripts/bin/u-boot/lubancat-5/pcie-named
+docker exec oe-lubancat-build rm -rf /work/src/SBC-sig/scripts/bin/u-boot/rk3588/pcie-named
 ```
 
 自查：`find scripts/bin/u-boot -mindepth 2 -type d` 应该没有任何输出。
@@ -540,7 +547,7 @@ Machine model: Embedfire LubanCat-5  <- 内核
 
 修复：把 conf 里的 `extboot_generic_first` 置 1（`extboot_generic_dtb` / `extboot_generic_uenv`
 也要有），让镜像先用家族 generic dtb 启动，首启由 board-init 判定实板后覆盖并重启一次。
-rk3588 家族（lubancat-5 / 4 / 4io）已经默认打开。
+四个 SoC（rk3566 / rk3568 / rk3576 / rk3588）的 conf 里 `extboot_generic_first` 都是 1。
 
 自查镜像里初始用的是哪个 dtb：
 
@@ -555,12 +562,15 @@ grep -c "dtoverlay=" scripts/build/extboot/uEnv/uEnv.txt   # generic uEnv 里应
 ## 预检报「缺预编译 u-boot」但其实同族有
 
 ```
-build-image.sh: WARN: 缺预编译 u-boot: bin/u-boot/lubancat-4/u-boot.itb
+build-image.sh: WARN: 缺预编译 u-boot: bin/u-boot/<soc>/u-boot.itb
 ```
 
-同 SoC 家族的板卡共用一份 u-boot（Cat-4/4IO 复用 `bin/u-boot/lubancat-5/`），
-conf 里用 `local_uboot_dir` 指定。预检现在按 `local_uboot_dir` 找，不再按板名硬拼目录
-（早期版本会误报）。
+这条只对**源码编**的 SoC 之外还有意义：rk3566 / rk3568 / rk3576 / rk3588 现在都是
+`build_uboot_from_src=1`（源码编），预编译目录只作为回拷目标。预检按 conf 的
+`local_uboot_dir` 找，不再按板名硬拼目录（早期版本会误报同族复用的情况）。
+
+如果某个 SoC 临时改回预编译（去掉 `build_uboot_from_src`），要保证
+`bin/u-boot/<soc>/` 下有 `u-boot.itb` 和 `MiniLoaderAll.bin`。
 
 ## 开机卡在 `A start job is running for Wait for udev Device Initialization`（约 90 秒）
 
@@ -700,14 +710,15 @@ echo 0 | tee /sys/class/backlight/*/brightness
 | 镜像 | 行为 |
 |---|---|
 | ukui | 摘掉 D-Bus 激活文件 + 去掉可执行位 |
-| xfce / dde / gnome / devstation | 不命中，一个文件都不改（各自用 `xfce4-power-manager` 等后端） |
+| mate | 不命中，一个文件都不改（MATE 没有 ukui 的电源管理器） |
+| xfce / dde / gnome / devstation | 不命中（这套白名单来自上游，本项目实际只用 ukui/mate/none） |
 | headless | 不命中 |
 
 > 为什么不按桌面名判断：`tools/build-image.sh` 传给构建的是**清单路径**
-> （`-s .../rpmlist-lubancat-desktop`），桌面名在 `spec_param` 里已经丢失，
+> （`-s .../rpmlist-mate` 或 `.../rpmlist-lubancat-desktop`），桌面名在 `spec_param` 里已经丢失，
 > 按名字判断在这一层不可行。
 
-个别板子想保留原行为（例如临时要调亮度滑条），在 `scripts/boards/<board>.conf` 里加一行：
+个别 SoC 想保留原行为（例如临时要调亮度滑条），在 `scripts/boards/<soc>.conf` 里加一行：
 
 ```sh
 keep_ukui_power_mgmt=1

@@ -11,7 +11,7 @@
 | 用户口令 | `lubancat`（SHA-512，salt `Sbc2026`） | 同上，`openssl passwd -6` |
 | root 口令 | `openeuler` | `scripts/chroot.sh` |
 | sudo | `lubancat ALL=(ALL) NOPASSWD:ALL` | `scripts/boards/rk3588.conf` |
-| 桌面登录 | lightdm 自动登录，免密 | `50-autologin.conf` |
+| 桌面登录 | lightdm 自动登录，免密（`autologin-session` 随桌面：ukui / mate） | `50-autologin.conf` |
 | sshd | `PermitRootLogin yes`，允许密码登录 | 沿用 openEuler 默认 |
 
 镜像公开分发意味着 `/etc/shadow` 中的哈希对任何人可见，本身可离线爆破。

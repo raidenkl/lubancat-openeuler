@@ -1,6 +1,7 @@
 # 外设验证手册
 
-本文给出 LubanCat（RK3576 / RK3588）在 openEuler 上逐项验证外设的方法，以及**实测基线**。
+本文给出 LubanCat（RK3566 / RK3568 / RK3576 / RK3588）在 openEuler 上逐项验证外设的方法，
+以及**实测基线**。基线按 SoC 分节，因为不同 SoC 的 codec、NPU 速率、DDR 频率都不同。
 每条固定四段：**验什么 → 命令 → 期望输出 → 失败含义**。
 
 前置阅读：`docs/troubleshooting.md`（引导、显示、overlay 的排障）。
@@ -315,9 +316,16 @@ systemctl disable --now rkaiq_3A.service    # 不用 3A 时关掉
 ### 命令
 
 ```sh
+# ES8388 板（rk3576 / rk3588）
 aplay -l                                                     # 3 张卡
 amixer -c 0 sget OUT1                                        # 耳机输出混音器，必须 on
-timeout 15 speaker-test -D hw:0,0 -t sine -f 440 -l 1 -p 1   # 用退出码判 DMA
+
+# RK809 板（rk3566 / rk3568）
+aplay -l                                                     # card0 = rockchip-rk809
+amixer -c 0 sget 'Playback Path'                             # Item0 应为 'HP'
+
+# 两种板通用：用退出码判 DMA
+timeout 15 speaker-test -D hw:0,0 -t sine -f 440 -l 1 -p 1
 grep -E 'gpio-13[68]' /sys/kernel/debug/gpio                 # hp-det / hp-con
 awk '$1=="04:"{print $2}' /sys/kernel/debug/regmap/3-0011/registers   # ES8388 R4
 cat /proc/asound/card1/eld#*                                 # HDMI ELD
@@ -381,13 +389,16 @@ ES8388 R2 = ff, R4 = c0                  # 数字部分全关、左右 DAC 掉�
 | Cat-5 / 5-V2 / 5iob / 5iof / 5io-aibox1（rk3588） | ES8388 | `rockchip-es8388` | ✅ 结构逐字相同（同为 `Headphone<-LOUT1/ROUT1` + `hp-con` 使能脚），已接线；**但 Cat-5 另有 PL330 DMA 故障，DMA 修好前装上也仍然无声** |
 | Cat-4 / 4IO（rk3588s） | ES8388 | `rockchip-es8388` | ✅ 结构逐字相同，conf 已落地并接线；未逐项实测出声（PL330 DMA 故障与 Cat-5 同源） |
 | Cat-1HS / Q1IO（rk3528） | ES8388 | `rockchip-es8388` | ⚠️ codec 相同、理应适用，但仓库还没有 rk3528 的 board conf，未接线 |
-| Cat-1 / 1H / 1N / 2 / 2H / 2N（rk356x） | RK809（PMIC 内 codec） | `rockchip-rk809` | ❌ 不适用：没有 `OUT1` 这个输出混音器，声卡名也不匹配，脚本直接跳过 |
-| Cat-0（rk3566） | dts 里无 codec 节点 | — | ❌ 不适用：没有模拟音频输出 |
+| Cat-1 / 1H / 1N / 2 / 2H / 2N（rk356x） | RK809（PMIC 内 codec） | `rockchip-rk809` | ✅ **另一条代码路径**：`audio-init.sh` 的 `*rk809*` 分支只设 `Playback Path=HP`，不动音量（dts 的 `hp-volume` 由驱动初始化）。2026-12 在 Cat-1 上实测 `speaker-test` 双声道通过 |
+| Cat-0 / 0W（rk3566） | dts 里 `&rk809_codec { status = "disabled" }` 且无 sound 节点 | — | ❌ 硬件层面没有板载音频，与镜像无关 |
 
-**结论**：修复对"用 ES8388 + multicodecs 卡"的板型（Cat-3/4/5 全系及其 IO 变体）有效，
-对 RK809 与无 codec 的板型不适用、也不需要。当前 Cat-3、Cat-5 的 conf 已装该单元，
-Cat-4/4IO 的 conf 由 Cat-5 conf 复制而来、同样包含；其余板型加 4 行 install 即可
-（脚本本身不用改）。
+**结论**：`audio-init.sh` 现在有两条分支，按 `/proc/asound/card*/id` 判断：
+
+- 名字含 `es8388` → 走 ES8388 路径（`OUT1=on` + 耳机通路），适用于 Cat-3/4/5 全系
+- 名字含 `rk809` / `rk817` → 走 RK809 路径（只设 `Playback Path=HP`），适用于 Cat-1/2 全系
+- 两者都不匹配（如 Cat-0）→ 静默退出，`audio-init` 服务仍然成功
+
+两条路径都只在 `Playback Path` / `OUT1` 这一层操作，音量交给驱动按 dts 初始化。
 
 ### 排查这类"看着正常却没声"的顺序
 
@@ -475,9 +486,11 @@ done
 | RGA 无自动化验证 | 缺口 | 无测试工具与头文件，只能开窗看 `rkximagesink` |
 | 摄像头默认不启用 | 设计如此 | uEnv 模板里 dtoverlay 是注释态，要手工开 |
 | 耳机插拔检测不稳定 | 待查 | jack 开机首次上报可能误判「未插入」并把 Headphone 引脚关掉，已用「lightdm 之后再断言」绕过；根因在 `rockchip_multicodecs` 的 jack 初始化时序 |
-| PCIe / mSATA、WiFi/蓝牙 | 未覆盖 | Cat-3 无对应硬件或未接模组 |
 | 画质与 3A 标定 | 未做 | 只验「能取到帧」 |
-| 未接摄像头时 rkaiq_3A 进 failed | 预期 | 服务默认启用；无 sensor 时 `rkaiq_3A_server` 退出，5 次后 failed |
+| 未接摄像头时 rkaiq_3A inactive | 预期 | 服务默认 enable；无 sensor 时 `rkaiq_3A_server` 因 media 拓扑缺失自行退出（退出码 0），`Active: inactive (dead)` |
+| `multipathd.service` 恒为 failed | 预期噪音 | defconfig 没编 `dm-multipath`；多路径是服务器接 SAN 用的，嵌入式用不到。要消掉可 `systemctl mask multipathd` |
+| PCIe / mSATA | 未覆盖 | 无对应模组 |
+| WiFi / 蓝牙 | **Cat-0W 已实测** | RTL8821CU（USB）；WiFi 连 5 GHz 正常，蓝牙 hci0 可扫描。标准 Cat-1/Cat-2 无此硬件 |
 
 ## 11. 不做什么
 

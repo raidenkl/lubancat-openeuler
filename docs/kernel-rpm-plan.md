@@ -13,7 +13,7 @@
 
 ```sh
 # 板上，有新内核包时
-rpm -ivh kernel-lubancat-6.1.99-rk3588-x.y.z.aarch64.rpm
+rpm -ivh kernel-lubancat-6.1.99-1.lbc5.rk3588.aarch64.rpm
 reboot
 uname -r          # 变成新版本
 ```

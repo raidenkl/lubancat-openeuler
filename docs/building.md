@@ -28,13 +28,13 @@
 
 ## 推荐入口：`tools/build-image.sh`
 
-选了 SoC 家族 → 板卡 → 桌面，一条命令出镜像。板卡清单来自
-`scripts/boards/matrix.tsv`，新增板卡只需在那里加一行。
+选 SoC → 桌面，一条命令出镜像。SoC 清单来自 `scripts/boards/matrix.tsv`，
+一个 SoC 一份通用镜像（覆盖该家族全部板卡）。
 
 ```bash
-tools/build-image.sh                      # 交互菜单：SoC → 板卡 → 桌面(ukui/none) → 确认
-tools/build-image.sh --list               # 看矩阵（含每块板的状态）
-tools/build-image.sh --soc rk356x --list  # 只看某个 SoC 家族
+tools/build-image.sh                      # 交互菜单：SoC → 桌面(ukui/mate/none) → 确认
+tools/build-image.sh --list               # 看矩阵（四个 SoC 及其覆盖范围）
+tools/build-image.sh --list | grep rk35   # 只看 rk3566/rk3568/rk3576 三行
 
 # 非交互（CI / 批量）
 tools/build-image.sh --soc rk3588 --desktop ukui -y
@@ -48,7 +48,7 @@ tools/build-image.sh --soc rk3576 --stage rootfs -y      # 只做 rootfs.img
 tools/build-image.sh --soc rk3576 --stage boot -y        # 只打 boot.img（需 kernel+rootfs 就绪）
 tools/build-image.sh --soc rk3588 --stage image -y       # 改 overlay 后只重打包
 
-# 换 SoC / 换板卡之前先清中间产物（否则会复用上一个 SoC 的内核与打包中间件）
+# 换 SoC 之前先清中间产物（否则会复用上一个 SoC 的内核与打包中间件）
 tools/build-image.sh --purge         # 清内核/rkpack/rootfs/中间镜像/断点/日志，保留工具链与历史输出
 tools/build-image.sh --purge-all     # 同上，并删掉 scripts/build/<日期>/ 的历史输出（不可恢复）
 ```
@@ -190,10 +190,13 @@ u-boot 用 EVB 的 u-boot 设备树（`rk3576_defconfig`）是**正确**的：ex
 
 要点：
 
-- **桌面只有 `ukui` / `none` 两档**。`none` 走 `rpmlist-headless`，镜像里不含
-  UKUI/lightdm；**不要**用 `-s headless`，那个词在 `build_rootfs.sh:178` 是空操作，
-  出来的镜像仍然带桌面。
-- 镜像名默认 `openEuler-24.03-LTS-SP3-<SOC>-aarch64-<ukui|headless>-<version>-<日期>`，
+- **桌面三档：`ukui`（默认）/ `mate` / `none`**。`none` 走 `rpmlist-headless`，
+  镜像里不含桌面和 lightdm；**不要**用 `-s headless`，那个词在 `build_rootfs.sh`
+  里是空操作，出来的镜像仍然带桌面。
+- `mate` 是为小内存板准备的：GTK 传统桌面，空载约 350–450 MB。ukui 空载
+  600–900 MB，在 1 GB 的 Cat-0 上会 OOM。openEuler 24.03 源里没有可用的 XFCE
+  （`xfce4` 前缀只有 `xfce4-dev-tools`），所以轻量档选的是 MATE。
+- 镜像名默认 `openEuler-24.03-LTS-SP3-<SOC>-aarch64-<ukui|mate|headless>-<version>-<日期>`，
   可用 `-n` 覆盖。
 - 切换 SoC 时脚本会自动清 `build/.done`、`build/boot.img`，避免把上一块板的
   boot 打进新镜像。
@@ -212,10 +215,11 @@ sudo ./scripts/build.sh \
 
 关键点：
 
-- `--soc` 才选板卡；**`-b` 是内核分支，不是板卡**（早期文档写成 `-b lbc-develop-6.1`
-  会把分支设成 `lubancat-5` 而板卡仍是默认值）。
-- `-s` 必须传**文件完整路径**。`build_rootfs.sh` 的白名单只认
-  `headless/xfce/ukui/dde/gnome/devstation`，`lubancat-desktop` 不在其中。
+- `--soc` 选 SoC（`rk3566`/`rk3568`/`rk3576`/`rk3588`）；**`-b` 是内核分支**
+  （固定 `lbc-develop-6.1`），不是 SoC 名。
+- `-s` 必须传**文件完整路径**。`build_rootfs.sh` 的关键词白名单只认
+  `headless/xfce/ukui/dde/gnome/devstation`，我们的 `rpmlist-mate` /
+  `rpmlist-lubancat-desktop` 都不在其中，所以要给路径而不是关键词。
 - 默认 `--layout vendor`（走 `gen_rk_update.sh`，产出可 `upgrade_tool` 烧写的 `update.img`）。
   需要通用 GPT 布局时加 `--layout gpt`。
 - 构建产物：`scripts/build/<YYYY-MM-DD>/<name>.img.xz` 与其 `.sha256sum`。
@@ -227,7 +231,7 @@ sudo ./scripts/build.sh \
 tools/build-image.sh --soc rk3588 --stage image -y
 
 # 等价底层命令
-cd scripts && sudo bash gen_rk_update.sh -n <镜像名> -b lbc-develop-6.1
+cd scripts && sudo bash gen_rk_update.sh -n <镜像名> -b rk3588
 ```
 
 注意：`rootfs.img` 若被残留 loop 挂载占用，第二次挂载会变成只读并导致打包失败

@@ -59,18 +59,26 @@ tools/build-image.sh --soc rk3566 --desktop mate
 
 | 变量 | rk3566 | rk3568 | rk3576 | rk3588 |
 |---|---|---|---|---|
-| `uboot_defconfig` | `rk3568_defconfig` | `rk3568_defconfig` | `rk3576_defconfig` | —（预编译） |
+| `uboot_defconfig` | `rk3568_defconfig` | `rk3568_defconfig` | `rk3576_defconfig` | `rk3588_defconfig` |
 | `uboot_fragment` | `rk3566.config` | — | — | — |
-| `build_uboot_from_src` | 1 | 1 | 1 | 未设（用预编译） |
+| `build_uboot_from_src` | 1 | 1 | 1 | 1 |
 | `local_uboot_dir` | `bin/u-boot/rk3566` | `bin/u-boot/rk3568` | `bin/u-boot/rk3576` | `bin/u-boot/rk3588` |
 
 **两条路径**：
 
-- **源码编**（rk3566/3568/3576）：`build_u-boot.sh` 在宿主跑（Rockchip 的 `make.sh`
+- **源码编**（目前四个 SoC 都是）：`build_u-boot.sh` 在宿主跑（Rockchip 的 `make.sh`
   写死 `PYTHON=python2`，容器里没有 py2）。流程是
   `make <defconfig>` → `make <fragment>`（`rk3566.config` 这种小片段，改
-  `CONFIG_LOADER_INI`）→ `./make.sh rk3566` 出 `uboot.img` 和 `MiniLoaderAll.bin`。
-- **预编译**（rk3588）：直接拷 `local_uboot_dir` 下的 `u-boot.itb` 和 `MiniLoaderAll.bin`。
+  `CONFIG_LOADER_INI`）→ `./make.sh <soc>` 出 `uboot.img` 和 `MiniLoaderAll.bin`。
+- **预编译**（回退路径）：去掉 conf 里的 `build_uboot_from_src`，直接拷
+  `local_uboot_dir` 下的 `u-boot.itb` 和 `MiniLoaderAll.bin`。`bin/u-boot/<soc>/`
+  仍保留入库的厂商产物，作为这条回退路径的来源。
+
+**rk3588 有个额外约束**：源码编产出的是 FIT(atf+optee+uboot) 并**对齐到 8 MiB** 的
+`uboot.img`，而厂商预编译的 `u-boot.itb` 只有 3.92 MB。所以 `rk3588.conf` 需要
+`rk_uboot_sectors=0x4000`（8 MiB），否则打包时报
+`uboot.img 8388608 > partition 4194304`。代价是 boot 分区起始 offset 从 `0x6000`
+后移到 `0x8000`，parameter 布局与旧镜像不同（整盘烧写无碍，别混用 parameter）。
 
 **为什么 3566 和 3568 共用 `rk3568_defconfig`**：u-boot 的 defconfig 决定的是
 "板级支持包"，DDR 频率这类参数在 loader 里，不在 u-boot 里。真正的分叉点是
@@ -240,9 +248,10 @@ boot.img 和 parameter。不清会复用，表现为 `afptool` 报错或 boot.im
 因为下游是按家族名找 `uEnv/rk356x/` 目录的。写错不会报错，`build_boot.sh` 那句
 `cp ... || true` 会静默漏拷 uEnv，结果是首启黑屏。
 
-**rk3576 和 rk3588 的 u-boot 是预编译的**。`local_uboot_dir` 指向 `bin/u-boot/rk3576`
-和 `bin/u-boot/rk3588`，这两个目录是入库的（`git ls-files` 能查到）。改动这两个 SoC
-的 u-boot 要走"替换目录里的 `u-boot.itb` + `MiniLoaderAll.bin`"的方式，不能用源码编。
+**`bin/u-boot/<soc>/` 是回退路径的来源，不是主路径**。四个 SoC 现在都走源码编
+（`build_uboot_from_src=1`），`local_uboot_dir` 实际只作为回拷目标；`uboot_install_to_bin=1`
+时才会把编出来的产物写回该目录（默认 0，不回拷）。目录里的厂商产物保留着，去掉
+`build_uboot_from_src` 就能退回预编译。
 
 **`--repo-file` 是相对项目根的路径**。它会被传进容器，传宿主绝对路径容器里找不到。
 默认值是 `raw.atomgit.com` 上的 `generic.repo`，遇到 429 限流就等几分钟重跑。

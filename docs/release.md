@@ -45,11 +45,14 @@
 
 ## 镜像命名与 tag 的对应
 
-镜像文件名与 tag 逐字符对应，便于「镜像名 → tag → commit」反查：
+镜像名由构建脚本直接生成，格式固定：
 
 ```
-lubancat-5_openEuler-24.03-LTS_aarch64_v0.6.0-alpha6.img.xz
+openEuler-24.03-LTS-SP3-<SOC>-aarch64-<ukui|mate|headless>-<commit短哈希>-<日期>.img.xz
 ```
+
+例如 `openEuler-24.03-LTS-SP3-RK3588-aarch64-ukui-521f1ae-dirty-20261208.img.xz`。
+tag 与镜像通过 `manifests/` 里的 sha256 对齐，不要求文件名逐字符包含 tag。
 
 ## 分批推送
 
@@ -62,17 +65,23 @@ git push origin v0.6.0-alpha6
 
 不要用 `git push --all` / `--tags`。
 
-## 多板发布
+## 多 SoC 发布
 
-同一 tag 下多块板各自一个镜像文件，用前缀区分：
+镜像按 SoC 出，不是按板卡：同一 tag 下最多四个文件。
 
 ```
-lubancat-5_..._v0.7.0.img.xz
-lubancat-4_..._v0.7.0.img.xz
+openEuler-...-RK3566-aarch64-mate-....img.xz
+openEuler-...-RK3568-aarch64-mate-....img.xz
+openEuler-...-RK3576-aarch64-ukui-....img.xz
+openEuler-...-RK3588-aarch64-ukui-....img.xz
 ```
 
-`SHA256SUMS` 汇总全部镜像，与源码 tag 一起归档；Release 说明里注明每块板的
-验证项与已知差异（同样不挂镜像资产）。
+一个 SoC 镜像覆盖该家族全部板卡（`extboot_generic_first=1`，首启按 SARADC 判板
+后切 dtb）。`SHA256SUMS` 汇总全部镜像，与源码 tag 一起归档；Release 说明里注明
+每个 SoC 的验证板卡与已知差异（同样不挂镜像资产）。
+
+注意 rk3566 与 rk3568 的镜像**不能互刷**：dtb 和内核完全一样，但 loader 的 DDR
+参数不同（1056 MHz vs 1560 MHz），输出文件名还相同，刷错上电无输出。
 
 ## 可复现性校验
 
@@ -81,10 +90,12 @@ lubancat-4_..._v0.7.0.img.xz
 ```bash
 git clone --branch v0.6.0-alpha6 git@github.com:raidenkl/lubancat-openeuler.git
 cd lubancat-openeuler
-./scripts/fetch-sources.sh
-sudo ./scripts/build.sh -b lbc-develop-6.1 -s "$PWD/scripts/configs/common/rpmlist-lubancat-desktop"
-sha256sum scripts/build/*/*.img.xz      # 与 manifests/ 记录比对
+./scripts/init-env.sh                      # 建容器、拉源码
+tools/build-image.sh --soc rk3588 --desktop ukui -y
+sha256sum scripts/build/*/*.img.xz         # 与 manifests/ 记录比对
 ```
+
+用 `--dry-run -V` 可以先看脚本会执行的完整命令，不实际构建。
 
 时间戳类差异可能导致 `.img` 不完全一致，此时比对 `manifests/<版本>-summary.txt`
 里的关键字段（rootfs UUID、模块数量、包清单）作为等效判据。
