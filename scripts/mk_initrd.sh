@@ -68,9 +68,37 @@ fi
 
 echo "generating aarch64 initramfs for ${kernelrelease} from ${rootfs_img}"
 # --no-kernel：本内核 ext4/mmc 均内置，initramfs 无需内核模块
+#
+# 但这也意味着 initrd 对 mmc 失败毫无补救手段。实测在 imx415 + dsi 两个
+# dtoverlay 同时启用时，dw_mmc 会在 8s 左右 tuning 失败（All phases bad），
+# root=UUID 永远等不到，卡在 dracut 的 "A start job is running"。
+# 这里注入一个 pre-mount hook：到该阶段 ISP/DSI 已稳定，重新 bind 一次
+# dwmmc 驱动让 mmc 再探测，比首次并发初始化成功率高。
+cat > "${mnt}/tmp/99-retry-mmc.sh" <<'RETRY_EOF'
+#!/bin/sh
+# 由 mk_initrd.sh 注入；只在 /dev/mmcblk1 缺失时重试，最多 5 次
+i=0
+while [ $i -lt 5 ]; do
+    [ -b /dev/mmcblk1 ] && exit 0
+    DRV=/sys/bus/platform/drivers/dwmmc_rockchip
+    if [ -e "$DRV" ]; then
+        echo "dracut-retry-mmc: attempt $((i+1))"
+        echo fe2b0000.mmc > "$DRV/unbind" 2>/dev/null
+        sleep 1
+        echo fe2b0000.mmc > "$DRV/bind" 2>/dev/null
+    fi
+    sleep 2
+    i=$((i+1))
+done
+RETRY_EOF
+chmod +x "${mnt}/tmp/99-retry-mmc.sh"
+
 # DRACUT_ARCH：chroot 内 uname -m 仍是 x86_64，必须显式覆盖
 chroot "${mnt}" env DRACUT_ARCH=aarch64 \
-    dracut --force --no-hostonly --no-kernel --no-early-microcode /tmp/initrd.img "${kernelrelease}"
+    dracut --force --no-hostonly --no-kernel --no-early-microcode \
+           --include /tmp/99-retry-mmc.sh /lib/dracut/hooks/pre-mount/99-retry-mmc.sh \
+           /tmp/initrd.img "${kernelrelease}"
+rm -f "${mnt}/tmp/99-retry-mmc.sh"
 
 [ -s "${mnt}/tmp/initrd.img" ] || { echo "ERROR: dracut produced no output" >&2; exit 1; }
 cp -f "${mnt}/tmp/initrd.img" "${output}"
